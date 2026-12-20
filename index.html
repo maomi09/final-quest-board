@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>期末求生任務板</title>
+<meta name="claude:search" content="期末求生任務板：把期末報告與複習拆成小任務的待辦清單網頁。可輸入任務名稱、課程與難度並新增、刪除任務，資料存在瀏覽器。深墨藍底搭配奶油色任務卡與像素風裝飾，像遊戲任務板。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+/* ===== 設計代幣：深墨藍底、奶油卡片、紫與青綠點綴 ===== */
+:root{
+  color-scheme: dark;
+  --bg:#0e1534; --panel:#172152; --panel-edge:#2a3777;
+  --cream:#fbf3dc; --ink:#1b2147; --ink-soft:#4a5180;
+  --purple:#6a4cf0; --purple-deep:#2f2175; --teal:#2fd0b5;
+  --err-bg:#ffd9d9; --err-ink:#7a1020; --ok-bg:#c9f5ea; --ok-ink:#0b4a3d;
+  --font:"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{
+  margin:0; background:var(--bg); color:var(--cream); font-family:var(--font);
+  font-size:17px; line-height:1.6;
+  /* 像素格背景：淡淡的方格，像電玩地圖 */
+  background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);
+  background-size:24px 24px;
+}
+.wrap{max-width:1100px; margin:0 auto; padding:20px 16px 48px}
+
+/* ===== 標題區 ===== */
+header{display:flex; gap:16px; align-items:center; margin-bottom:8px}
+.hero{width:112px; height:112px; flex:none; image-rendering:pixelated; filter:drop-shadow(4px 4px 0 #000a)}
+h1{margin:0; font-size:clamp(1.7rem,6.5vw,2.4rem); line-height:1.15; font-weight:900;
+   text-shadow:3px 3px 0 var(--purple), 6px 6px 0 #0007; letter-spacing:.04em}
+.intro{margin:12px 0 24px; color:#d9dcf5; max-width:34em}
+.intro b{color:var(--teal); font-weight:700}
+
+/* ===== 表單面板（像素階梯邊框） ===== */
+.panel{
+  background:var(--panel); padding:20px 18px 22px; position:relative;
+  border:4px solid var(--panel-edge); box-shadow:6px 6px 0 #05081a;
+}
+.panel::before,.panel::after{content:""; position:absolute; width:12px; height:12px; background:var(--teal)}
+.panel::before{top:-4px; left:-4px} .panel::after{bottom:-4px; right:-4px; background:var(--purple)}
+.panel h2{margin:0 0 14px; font-size:1.15rem}
+.field{margin-bottom:14px}
+label{display:block; font-weight:700; margin-bottom:4px}
+.hint{font-weight:400; color:#aab0dd; font-size:.9rem; margin-left:6px}
+input,select{
+  width:100%; font:inherit; font-size:1rem; padding:11px 12px; min-height:46px;
+  background:var(--cream); color:var(--ink); border:3px solid #0a0f2a; border-radius:0;
+}
+input::placeholder{color:#7b7fa3}
+:focus-visible{outline:3px solid var(--teal); outline-offset:2px}
+.row{display:grid; gap:12px; grid-template-columns:1fr}
+@media(min-width:560px){.row{grid-template-columns:1fr 1fr}}
+
+button{font:inherit; font-weight:800; cursor:pointer; min-height:46px; padding:8px 18px; border:3px solid #0a0f2a; border-radius:0}
+.btn-main{background:var(--teal); color:#06231d; box-shadow:4px 4px 0 #0a0f2a; width:100%; font-size:1.05rem}
+.btn-main:active{transform:translate(3px,3px); box-shadow:1px 1px 0 #0a0f2a}
+
+/* 訊息：用文字與底色一起表達，不只靠顏色 */
+#message{margin:14px 0 0; padding:10px 12px; font-weight:700; border:3px solid #0a0f2a; display:none}
+#message.show{display:block}
+#message.error{background:var(--err-bg); color:var(--err-ink)}
+#message.ok{background:var(--ok-bg); color:var(--ok-ink)}
+
+/* ===== 任務列表 ===== */
+.list-head{display:flex; justify-content:space-between; align-items:baseline; margin:32px 0 12px}
+.list-head h2{margin:0; font-size:1.25rem}
+#count{color:#aab0dd; font-size:.95rem}
+#task-list{display:grid; gap:14px}
+.empty{background:transparent; border:3px dashed var(--panel-edge); padding:22px 16px; color:#c6caee; margin:0}
+
+.task-card{
+  background:var(--cream); color:var(--ink); padding:14px 16px 14px;
+  border:4px solid #0a0f2a; box-shadow:5px 5px 0 var(--purple); position:relative;
+}
+.task-top{display:flex; justify-content:space-between; gap:10px; align-items:flex-start}
+.task-card h3{margin:0; font-size:1.1rem; line-height:1.4; word-break:break-word}
+.course{margin:4px 0 0; color:var(--ink-soft); font-size:.95rem; word-break:break-word}
+.badge{flex:none; padding:3px 9px; font-weight:800; font-size:.9rem; border:3px solid #0a0f2a; white-space:nowrap}
+.badge.easy{background:var(--teal); color:#06231d}
+.badge.normal{background:var(--purple); color:#fff}
+.badge.hard{background:var(--purple-deep); color:#fff}
+.actions{margin-top:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:center}
+.btn-del{background:#fff; color:var(--ink); min-height:42px}
+.btn-yes{background:#c93a52; color:#fff; min-height:42px}
+.btn-no{background:#fff; color:var(--ink); min-height:42px}
+.btn-done{background:var(--teal); color:#06231d; min-height:42px; box-shadow:3px 3px 0 #0a0f2a}
+.btn-done:active{transform:translate(2px,2px); box-shadow:1px 1px 0 #0a0f2a}
+.btn-done:disabled{opacity:.45; cursor:not-allowed; transform:none; box-shadow:none}
+/* 已完成卡片：色調變暗、名稱劃線，只留一行「已完成」 */
+.task-card.done{background:#d9d3bd; box-shadow:5px 5px 0 var(--teal)}
+.task-card.done h3{text-decoration:line-through; text-decoration-thickness:2px}
+.done-label{margin:0; font-weight:800; color:#0b4a3d}
+.stats{display:flex; flex-wrap:wrap; gap:8px 12px; margin:24px 0 0}
+.stat{background:var(--panel); border:3px solid var(--panel-edge); padding:6px 14px; font-weight:700}
+.stat b{color:var(--teal); font-size:1.25rem}
+/* ===== 第三階段：左右並排版面、角色狀態 ===== */
+.top{display:grid; gap:24px; grid-template-columns:minmax(0,1fr)}
+@media(min-width:860px){
+  .top{grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:start}
+  #task-list{grid-template-columns:1fr 1fr; align-items:start}
+}
+.empty{grid-column:1/-1}
+.char-row{display:flex; gap:18px; align-items:center}
+.rank-line{margin:0; font-size:1.6rem; font-weight:900; line-height:1.2; text-shadow:2px 2px 0 var(--purple)}
+.lv-line{margin:2px 0 0; font-size:1.1rem; font-weight:700; color:var(--teal)}
+.lv-line b{font-size:2rem; color:var(--cream); margin-left:4px}
+.xpbar{height:22px; margin:18px 0 6px; background:#0a0f2a; border:3px solid var(--panel-edge)}
+.xpbar i{display:block; height:100%; width:0; background:var(--teal); transition:width .4s steps(8)}
+.xp-line{margin:0; color:#d9dcf5}
+.xp-line b{color:var(--teal); font-size:1.15rem}
+.status .stats{margin-top:14px}
+.levelup{min-height:1.7em; margin:12px 0 0; font-weight:800; color:#ffd24a}
+.status.pop .hero{animation:hop .6s steps(6)}
+@keyframes hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-14px)}}
+@media(prefers-reduced-motion:reduce){.xpbar i{transition:none}.status.pop .hero{animation:none}}
+.confirm-text{font-weight:700; flex-basis:100%}
+/* 確認刪除的 4 秒倒數條 */
+.timer{flex-basis:100%; height:6px; background:#d8cfae; overflow:hidden}
+.timer i{display:block; height:100%; background:#c93a52; animation:drain 4s linear forwards}
+@keyframes drain{from{width:100%}to{width:0}}
+@media(prefers-reduced-motion:reduce){.timer i{animation:none; width:100%}.btn-main:active,.btn-done:active{transform:none}}
+footer{margin-top:36px; color:#8f96c9; font-size:.9rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>期末求生任務板</h1>
+  </header>
+  <p class="intro">把大報告和複習拆成<b>一次就能做完的小任務</b>，寫下名稱、課程與難度，再一格一格清掉。簡單 20、普通 40、困難 60 XP，每 100 XP 升一級。資料只存在這台瀏覽器裡，不需要登入。</p>
+
+  <div class="top">
+  <section class="panel" aria-labelledby="form-title">
+    <h2 id="form-title">新增任務</h2>
+    <form id="task-form" novalidate>
+      <div class="field">
+        <label for="title">任務名稱<span class="hint">1–40 字</span></label>
+        <input id="title" name="title" type="text" autocomplete="off" placeholder="例如：整理第 3 章重點">
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="course">課程<span class="hint">1–20 字</span></label>
+          <input id="course" name="course" type="text" autocomplete="off" placeholder="例如：AI 通識">
+        </div>
+        <div class="field">
+          <label for="difficulty">難度</label>
+          <select id="difficulty" name="difficulty">
+            <option value="easy">簡單</option>
+            <option value="normal" selected>普通</option>
+            <option value="hard">困難</option>
+          </select>
+        </div>
+      </div>
+      <button type="submit" class="btn-main">新增任務</button>
+      <p id="message" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <aside class="panel status" id="status" aria-labelledby="status-title">
+    <h2 id="status-title">角色狀態</h2>
+    <div class="char-row">
+      <!-- 像素風小勇者：由下方腳本以方格繪製，不使用外部圖片 -->
+      <svg class="hero" id="hero" viewBox="0 0 8 8" shape-rendering="crispEdges" role="img" aria-label="像素風小勇者"></svg>
+      <div>
+        <p class="rank-line" id="rank">新手</p>
+        <p class="lv-line">Lv<b id="level">1</b></p>
+      </div>
+    </div>
+    <div class="xpbar" id="xpbar" role="progressbar" aria-label="本級經驗值" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="xpbar-fill"></i></div>
+    <p class="xp-line">本級經驗 <b id="level-xp">0</b> / 100</p>
+    <div class="stats">
+      <span class="stat">總經驗值 <b id="total-xp">0</b> XP</span>
+      <span class="stat">已完成 <b id="completed-count">0</b> 個</span>
+      <span class="stat">完成率 <b id="completion-rate">0.0%</b></span>
+    </div>
+    <p class="levelup" id="levelup" role="status" aria-live="polite"></p>
+  </aside>
+  </div>
+
+  <div class="list-head">
+    <h2>任務列表</h2>
+    <span id="count"></span>
+  </div>
+  <div id="task-list"></div>
+  <footer>最多 30 個任務（含已完成），代表一個學期。同一課程下，名稱不能重複。完成後不能撤銷或刪除，也不會重複領經驗值。</footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  /* ===== 常數 ===== */
+  var KEY = 'finalQuestBoard';           // localStorage 鍵名
+  var MAX_TASKS = 30, TITLE_MAX = 40, COURSE_MAX = 20, CONFIRM_MS = 4000, LOCK_MS = 500;
+  var LEVELS = {
+    easy:   { label: '簡單', stars: '★',   xp: 20 },
+    normal: { label: '普通', stars: '★★',  xp: 40 },
+    hard:   { label: '困難', stars: '★★★', xp: 60 }
+  };
+
+  /* ===== 狀態 ===== */
+  var tasks = [];          // [{id,title,course,difficulty,completed}]
+  var pendingId = null;    // 正在等待二次確認刪除的任務 id
+  var pendingTimer = null; // 4 秒逾時計時器
+  var completeLocked = false, lockTimer = null; // 完成操作的全域鎖
+
+  /* 完成鎖：第一下完成後 render() 會重新排序，下一張卡的按鈕可能正好移到原位置，
+     連點的第二下會落在另一個 id 上。所以不能只檢查同 id，要在 LOCK_MS 內讓「所有」完成鈕真的 disabled。 */
+  function setCompleteButtons(disabled) {
+    Array.prototype.forEach.call(listEl.querySelectorAll('.btn-done'), function (b) { b.disabled = disabled; });
+  }
+  function unlockComplete() {
+    clearTimeout(lockTimer); lockTimer = null; completeLocked = false;
+    setCompleteButtons(false);
+  }
+  function lockComplete() {
+    completeLocked = true;
+    clearTimeout(lockTimer);
+    lockTimer = setTimeout(unlockComplete, LOCK_MS);   // 時間到自動恢復
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var form = $('task-form'), listEl = $('task-list'), msgEl = $('message');
+
+  /* 字數以 Unicode 字元計（emoji 算 1 字），不用 .length */
+  function len(s) { return Array.from(s).length; }
+  function isLevel(k) { return Object.prototype.hasOwnProperty.call(LEVELS, k); }
+  function newId() {
+    return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+      : 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+  /* 同課程＋同名稱判定：已 trim、區分大小寫 */
+  function dupKey(course, title) { return course + '\u0000' + title; }
+
+  /* ===== 儲存：固定格式 {version:1, tasks:[...]}，讀取時逐筆驗證 =====
+     load() 回傳 {tasks, warnings, lost}：
+     - 欄位不合法（含 completed 不是 boolean）、同課程同名稱、超過上限的資料會略過並計數
+     - id 空白、缺少或重複時，內容保留、改發新的唯一 id（修正「刪一張兩張都消失」）
+     - JSON 毀損或格式不符時以空白清單開啟，並留下警告，不再靜默 */
+  function load() {
+    var res = { tasks: [], warnings: [], lost: false };
+    var raw, d;
+    try { raw = localStorage.getItem(KEY); } catch (e) {
+      res.warnings.push('瀏覽器不允許讀取儲存資料，已以空白清單開啟。');
+      return res;
+    }
+    if (!raw) return res;
+    try { d = JSON.parse(raw); } catch (e) {
+      res.warnings.push('儲存的資料毀損，無法讀取，已以空白清單開啟。');
+      res.lost = true; return res;
+    }
+    if (!d || d.version !== 1 || !Array.isArray(d.tasks)) {
+      res.warnings.push('儲存的資料格式不符（需要 version 1 與任務陣列），已以空白清單開啟。');
+      res.lost = true; return res;
+    }
+    var seenKey = Object.create(null), seenId = Object.create(null);
+    var skipped = 0, renumbered = 0;
+    d.tasks.forEach(function (t) {
+      if (!t || typeof t.title !== 'string' || typeof t.course !== 'string' ||
+          !isLevel(t.difficulty) || typeof t.completed !== 'boolean') { skipped++; return; }
+      var title = t.title.trim(), course = t.course.trim();
+      if (!title || !course || len(title) > TITLE_MAX || len(course) > COURSE_MAX) { skipped++; return; }
+      var k = dupKey(course, title);
+      if (seenKey[k] || res.tasks.length >= MAX_TASKS) { skipped++; return; }
+      seenKey[k] = true;
+      var id = t.id;
+      if (typeof id !== 'string' || !id.trim() || (id in seenId)) { id = newId(); renumbered++; }
+      seenId[id] = true;
+      res.tasks.push({ id: id, title: title, course: course, difficulty: t.difficulty, completed: t.completed });
+    });
+    if (renumbered) res.warnings.push('有 ' + renumbered + ' 筆任務的 id 空白或重複，已重新編號，內容都保留。');
+    if (skipped) { res.warnings.push('有 ' + skipped + ' 筆資料因欄位不合法、重複或超過上限而略過。'); res.lost = true; }
+    return res;
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ version: 1, tasks: tasks })); return true; }
+    catch (e) { return false; }
+  }
+
+  /* ===== 訊息 ===== */
+  function say(text, type) {
+    msgEl.textContent = text;
+    msgEl.className = text ? 'show ' + type : '';
+  }
+
+  /* ===== 新增任務 ===== */
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var title = $('title').value.trim(), course = $('course').value.trim(), diff = $('difficulty').value;
+    if (!title) return say('請填寫任務名稱。', 'error');
+    if (len(title) > TITLE_MAX) return say('任務名稱最多 40 字，目前 ' + len(title) + ' 字。', 'error');
+    if (!course) return say('請填寫課程。', 'error');
+    if (len(course) > COURSE_MAX) return say('課程最多 20 字，目前 ' + len(course) + ' 字。', 'error');
+    if (!isLevel(diff)) return say('請選擇難度。', 'error');
+    if (tasks.length >= MAX_TASKS) return say('任務已滿 30 個，無法再新增。', 'error');
+    var k = dupKey(course, title);
+    if (tasks.some(function (t) { return dupKey(t.course, t.title) === k; }))
+      return say('「' + course + '」已經有同名任務，請改個名稱。', 'error');
+
+    tasks.push({ id: newId(), title: title, course: course, difficulty: diff, completed: false });
+    if (!save()) {            // 儲存失敗就還原，避免畫面與資料不一致
+      tasks.pop();
+      return say('瀏覽器無法儲存資料，任務沒有新增。請確認沒有開啟無痕模式。', 'error');
+    }
+    $('title').value = '';    // 只清空名稱，課程與難度保留，方便連續新增
+    cancelPending();
+    render();
+    say('已新增「' + title + '」。', 'ok');
+    $('title').focus();
+  });
+
+  /* ===== 刪除：頁內二次確認，4 秒沒按就恢復（不使用 confirm()） ===== */
+  function cancelPending() {
+    clearTimeout(pendingTimer); pendingTimer = null; pendingId = null;
+  }
+  listEl.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    var id = btn.getAttribute('data-id'), action = btn.getAttribute('data-action');
+    var task = tasks.filter(function (t) { return t.id === id; })[0];
+    if (!task || task.completed) return;     // 找不到或已完成：不可再完成、不可刪除（同時擋住連點重複領 XP）
+
+    if (action === 'ask') {
+      cancelPending();
+      pendingId = id;
+      pendingTimer = setTimeout(function () { cancelPending(); render(); }, CONFIRM_MS);
+      render();
+      var no = listEl.querySelector('.btn-no'); if (no) no.focus();
+    } else if (action === 'complete') {
+      /* 完成：上面已確認尚未完成；先改狀態再存檔，存檔失敗就還原，不給 XP */
+      if (completeLocked) return;   // 鎖期間不處理（按鈕本身也已 disabled，這裡是保險）
+      lockComplete();               // 先上鎖，約 500ms 後自動解除
+      cancelPending();
+      var beforeLv = calc().level;   // 記下完成前的等級，用來判斷是否升級
+      task.completed = true;
+      if (!save()) {
+        task.completed = false;
+        unlockComplete();           // 儲存失敗：還原狀態並立即解鎖，才能重試
+        render();
+        return say('瀏覽器無法儲存資料，任務沒有完成。', 'error');
+      }
+      render();
+      say('完成「' + task.title + '」，獲得 +' + LEVELS[task.difficulty].xp + ' XP！', 'ok');
+      if (calc().level > beforeLv) celebrate();
+    } else if (action === 'cancel') {
+      cancelPending(); render();
+    } else if (action === 'confirm' && pendingId === id) {
+      var backup = tasks.slice();
+      tasks = tasks.filter(function (t) { return t.id !== id; });
+      if (!save()) { tasks = backup; cancelPending(); render(); return say('瀏覽器無法儲存資料，任務沒有刪除。', 'error'); }
+      cancelPending(); render();
+      say('已刪除「' + task.title + '」。', 'ok');
+    }
+  });
+
+  /* ===== 畫面：一律用 textContent 寫入，避免注入 ===== */
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function actionBtn(cls, text, action, id) {
+    var b = el('button', cls, text);
+    b.type = 'button'; b.setAttribute('data-action', action); b.setAttribute('data-id', id);
+    return b;
+  }
+  /* ===== 角色狀態：總 XP 一律由 completed === true 的任務難度加總，不另外儲存 ===== */
+  var levelTimer = null;
+  function calc() {
+    var xp = 0, done = 0, total = tasks.length;
+    tasks.forEach(function (t) { if (t.completed === true) { done++; xp += LEVELS[t.difficulty].xp; } });
+    var level = Math.floor(xp / 100) + 1;               // 每 100 XP 一級，沒有滿級
+    return {
+      xp: xp, done: done, total: total, level: level,
+      levelXp: xp % 100,                                 // 本級 XP（滿 100 升級歸 0）
+      rank: level >= 4 ? '期末勇者' : (level >= 2 ? '挑戰者' : '新手'),
+      rate: total ? Math.round(done * 1000 / total) / 10 : 0   // 完成率取小數 1 位，無任務為 0
+    };
+  }
+  function renderStatus() {
+    var c = calc();
+    $('total-xp').textContent = c.xp;
+    $('completed-count').textContent = c.done;
+    $('level').textContent = c.level;          // 只放純數字
+    $('level-xp').textContent = c.levelXp;     // 只放純數字，分母 100 在頁面另外顯示
+    $('rank').textContent = c.rank;
+    $('completion-rate').textContent = c.rate.toFixed(1) + '%';
+    $('xpbar-fill').style.width = c.levelXp + '%';
+    $('xpbar').setAttribute('aria-valuenow', c.levelXp);
+    $('hero').setAttribute('aria-label', '像素風小勇者，' + c.rank);
+    drawHero(stageOf(c.level));
+  }
+  /* 升級回饋：非阻塞的文字提示＋小勇者跳一下（減少動態時 CSS 會關掉動畫，文字仍顯示） */
+  function celebrate() {
+    var c = calc(), box = $('levelup'), st = $('status');
+    box.textContent = '升級！你現在是 Lv ' + c.level + '「' + c.rank + '」';
+    st.classList.remove('pop'); void st.offsetWidth; st.classList.add('pop');
+    clearTimeout(levelTimer);
+    levelTimer = setTimeout(function () { box.textContent = ''; st.classList.remove('pop'); }, 3500);
+  }
+
+  /* 顯示順序：未完成在前、已完成在後，各組維持建立順序（不改動儲存順序） */
+  function ordered() {
+    return tasks.filter(function (t) { return !t.completed; })
+      .concat(tasks.filter(function (t) { return t.completed; }));
+  }
+  function render() {
+    listEl.textContent = '';
+    $('count').textContent = tasks.length + ' / ' + MAX_TASKS + ' 個任務';
+    renderStatus();
+    if (!tasks.length) {
+      listEl.appendChild(el('p', 'empty', '還沒有任務。先寫下一個 30 分鐘內能做完的小步驟，例如「整理第 3 章重點」。'));
+      return;
+    }
+    ordered().forEach(function (t) {
+      var card = el('article', 'task-card' + (t.completed ? ' done' : ''));
+      card.setAttribute('data-id', t.id);
+      var top = el('div', 'task-top'), left = el('div');
+      left.appendChild(el('h3', '', t.title));
+      left.appendChild(el('p', 'course', t.course));
+      var lv = LEVELS[t.difficulty];
+      top.appendChild(left);
+      top.appendChild(el('span', 'badge ' + t.difficulty, lv.stars + ' ' + lv.label));
+      card.appendChild(top);
+
+      if (!t.completed) {
+        var act = el('div', 'actions');
+        if (pendingId === t.id) {
+          act.appendChild(el('span', 'confirm-text', '確定要刪除這個任務嗎？'));
+          act.appendChild(actionBtn('btn-yes', '確認刪除', 'confirm', t.id));
+          act.appendChild(actionBtn('btn-no', '取消', 'cancel', t.id));
+          var bar = el('div', 'timer'); bar.appendChild(document.createElement('i'));
+          act.appendChild(bar);
+        } else {
+          var doneBtn = actionBtn('btn-done', '完成任務', 'complete', t.id);
+          doneBtn.disabled = completeLocked;   // 鎖期間所有完成鈕都真的 disabled
+          act.appendChild(doneBtn);
+          act.appendChild(actionBtn('btn-del', '刪除', 'ask', t.id));
+        }
+        card.appendChild(act);
+      } else {
+        /* 已完成：只顯示狀態，沒有完成、撤銷或刪除入口 */
+        var doneRow = el('div', 'actions');
+        doneRow.appendChild(el('p', 'done-label', '✔ 已完成　+' + LEVELS[t.difficulty].xp + ' XP'));
+        card.appendChild(doneRow);
+      }
+      listEl.appendChild(card);
+    });
+  }
+
+  /* ===== 像素小勇者：8x8 方格，P=髮 S=膚色 K=眼睛 T=衣；依等級換三種配色 ===== */
+  var heroStage = -1;
+  var PALETTES = [
+    { P: '#8b5e34', S: '#f6c9a0', K: '#10163a', T: '#9aa3c7' },   // Lv1 新手：棕髮、灰藍衣
+    { P: '#7c5cff', S: '#f6c9a0', K: '#10163a', T: '#2fd0b5' },   // Lv2-3 挑戰者：紫髮、青綠衣
+    { P: '#ffd24a', S: '#f6c9a0', K: '#10163a', T: '#e8457c' }    // Lv4+ 期末勇者：金髮、玫紅衣
+  ];
+  function stageOf(level) { return level >= 4 ? 2 : (level >= 2 ? 1 : 0); }
+  function drawHero(stage) {
+    if (stage === heroStage) return;   // 階段沒變就不重畫
+    heroStage = stage;
+    var map = ['..PPPP..', '.PPPPPP.', '.PSSSSP.', '.SKSSKS.', '..SSSS..', '.TTTTTT.', 'TTTTTTTT', '.TT..TT.'];
+    var colors = PALETTES[stage];
+    var svg = $('hero'), ns = 'http://www.w3.org/2000/svg';
+    svg.textContent = '';
+    map.forEach(function (row, y) {
+      row.split('').forEach(function (c, x) {
+        if (c === '.') return;
+        var r = document.createElementNS(ns, 'rect');
+        r.setAttribute('x', x); r.setAttribute('y', y); r.setAttribute('width', 1); r.setAttribute('height', 1);
+        r.setAttribute('fill', colors[c]);
+        svg.appendChild(r);
+      });
+    });
+  }
+
+  /* ===== 啟動 ===== */
+  var loaded = load();
+  tasks = loaded.tasks;
+  render();
+  if (loaded.warnings.length) {
+    say('⚠ ' + loaded.warnings.join(' ') + (loaded.lost ? ' 之後新增或刪除任務時，無法讀取的部分不會被保留。' : ''), 'error');
+  }
+})();
+</script>
+</body>
+</html>
